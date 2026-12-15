@@ -8,12 +8,13 @@ namespace VisorDatosSIG.Web.Controllers;
 [Route("api/diagnostico/capas")]
 public sealed class DiagnosticoController : ControllerBase
 {
-    private readonly IShapefileDiagnosticService _diagnostics;
+    private readonly IServiceProvider _services;
+    private IShapefileDiagnosticService _diagnostics => _services.GetRequiredService<IShapefileDiagnosticService>();
     private readonly IWebHostEnvironment _environment;
 
-    public DiagnosticoController(IShapefileDiagnosticService diagnostics, IWebHostEnvironment environment)
+    public DiagnosticoController(IServiceProvider services, IWebHostEnvironment environment)
     {
-        _diagnostics = diagnostics;
+        _services = services;
         _environment = environment;
     }
 

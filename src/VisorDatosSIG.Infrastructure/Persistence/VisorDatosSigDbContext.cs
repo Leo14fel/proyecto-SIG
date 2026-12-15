@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using VisorDatosSIG.Domain.Entities;
 
 namespace VisorDatosSIG.Infrastructure.Persistence;
@@ -21,7 +22,13 @@ public sealed class VisorDatosSigDbContext(DbContextOptions<VisorDatosSigDbConte
     {
         modelBuilder.Entity<WaterTask>(entity =>
         {
-            entity.Property(x => x.Version).IsRowVersion();
+            if (Database.IsNpgsql())
+            {
+                entity.Ignore(x => x.Version);
+                entity.Property<uint>("xmin").IsRowVersion();
+            }
+            else
+                entity.Property(x => x.Version).IsRowVersion();
             entity.HasOne(x => x.Code).WithMany().HasForeignKey(x => x.CodeId);
             entity.HasMany(x => x.Evidence).WithOne().HasForeignKey(x => x.WaterTaskId);
         });
@@ -33,5 +40,25 @@ public sealed class VisorDatosSigDbContext(DbContextOptions<VisorDatosSigDbConte
         modelBuilder.Entity<Usuario>(entity => { entity.ToTable("Usuarios"); entity.HasKey(x => x.IdUsuario); entity.Property(x => x.Login).HasMaxLength(50); entity.Property(x => x.Nombre).HasMaxLength(120); entity.Property(x => x.PasswordHash).HasMaxLength(32); entity.Property(x => x.PasswordSalt).HasMaxLength(32); entity.Property(x => x.FechaRegistro).HasColumnType("datetime2"); });
         modelBuilder.Entity<Rol>(entity => { entity.ToTable("Roles"); entity.HasKey(x => x.IdRol); entity.Property(x => x.NombreRol).HasMaxLength(50).IsUnicode(false); entity.Property(x => x.Descripcion).HasMaxLength(200).IsUnicode(false); });
         modelBuilder.Entity<UsuarioRol>(entity => { entity.ToTable("UsuariosRoles"); entity.HasKey(x => x.IdUsuarioRol); });
+
+        if (Database.IsNpgsql())
+        {
+            // SQL Server's existing datetime2 values represent application dates.
+            // Interpret unspecified values as UTC when sending them to timestamptz.
+            var utc = new ValueConverter<DateTime, DateTime>(
+                value => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+                value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(entity => entity.GetProperties()))
+            {
+                var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+                if (type == typeof(DateTime))
+                {
+                    property.SetColumnType("timestamp with time zone");
+                    property.SetValueConverter(utc);
+                }
+                if (type == typeof(string))
+                    property.SetCollation("sig_search");
+            }
+        }
     }
 }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
+using Npgsql;
 using VisorDatosSIG.Domain.Entities;
 using VisorDatosSIG.Infrastructure.Persistence;
 using VisorDatosSIG.Web.Models;
@@ -38,6 +39,7 @@ public sealed class AdministracionController(VisorDatosSigDbContext dbContext) :
             dbContext.UsuariosRoles.Add(new UsuarioRol { IdUsuario = id, IdRol = roleId.Value });
             try { await dbContext.SaveChangesAsync(cancellationToken); }
             catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) { }
         }
         TempData["RoleMessage"] = "Rol operativo asignado. El trabajador debe iniciar sesión nuevamente.";
         return RedirectToAction(nameof(Usuarios));

@@ -13,7 +13,16 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddSingleton<VisorDatosSIG.Infrastructure.Shapefiles.IShapefileDiagnosticService, VisorDatosSIG.Infrastructure.Shapefiles.ShapefileDiagnosticService>();
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:DefaultConnection mediante User Secrets o una variable de entorno.");
-builder.Services.AddDbContext<VisorDatosSigDbContext>(options => options.UseSqlServer(connectionString, sql => sql.UseNetTopologySuite()));
+var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
+builder.Services.AddDbContext<VisorDatosSigDbContext>(options =>
+{
+    if (databaseProvider.Equals("PostgreSql", StringComparison.OrdinalIgnoreCase))
+        options.UseNpgsql(connectionString, postgres => postgres.UseNetTopologySuite());
+    else if (databaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
+        options.UseSqlServer(connectionString, sql => sql.UseNetTopologySuite());
+    else
+        throw new InvalidOperationException("Database:Provider debe ser SqlServer o PostgreSql.");
+});
 builder.Services.AddScoped<IAuthenticationService, SqlAuthenticationService>();
 builder.Services.AddScoped<ISqlLayerService, SqlLayerService>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
@@ -35,12 +44,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
     options.KnownProxies.Add(IPAddress.Loopback);
     options.KnownProxies.Add(IPAddress.IPv6Loopback);
+    options.KnownProxies.Add(IPAddress.Loopback.MapToIPv6());
 });
 
 var app = builder.Build();
 
-// Cloudflared connects to the local origin over loopback. Only that trusted
-// proxy may supply the original HTTPS scheme used for secure cookies/redirects.
+// Only the configured proxies may supply the original HTTPS scheme.
 app.UseForwardedHeaders();
 
 // Configure the HTTP request pipeline.

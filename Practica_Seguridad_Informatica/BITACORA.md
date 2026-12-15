@@ -1,0 +1,14 @@
+# Bitácora de trabajo
+
+| Fecha y hora (-04:00) | Actividad | VM / equipo | Resultado | Problema / solución | Evidencia | Estado |
+|---|---|---|---|---|---|---|
+| 2026-11-27 00:xx | Revisión completa de la guía de práctica | Documento proporcionado | Se identificaron VSFTPD 2.3.4 y Samba 3.0.20, y el requisito de red aislada | La extracción local inicial de texto falló; se usó revisión visual y extracción alternativa | `01_documentacion/requisitos.md` | Completado |
+| 2026-11-27 00:xx | Diagnóstico de host, VirtualBox y red | Host Windows | VirtualBox 7.2.20; VMs Kali y Metasploitable registradas; Host-Only disponible | Consulta CIM inicial restringida; se realizó inventario de solo lectura autorizado | `01_documentacion/diagnostico_entorno.md` | Completado |
+| 2026-11-27 00:xx | Inspección de adaptadores de VM | Kali / Metasploitable 2 | Se encontró NAT adicional en Kali; Metasploitable solo Host-Only | Riesgo de salida externa desde Kali | `01_documentacion/configuracion_red.md` | Completado |
+| 2026-11-27 00:xx | Corrección de aislamiento | Kali | Kali quedó con NIC 1 Host-Only y NIC 2-8 deshabilitadas | Ninguno | `01_documentacion/configuracion_red.md` | Completado |
+| 2026-11-27 00:57 | Arranque de VMs y captura de consola | Kali / Metasploitable 2 | Metasploitable alcanzó inicio de sesión; Kali no terminó el arranque observado | RAM libre bajó a 0.78 GiB; Kali se apagó de forma normal | `02_evidencias/01_entorno/01_metasploitable2_consola.png`, `02_evidencias/01_entorno/02_kali_consola.png` | En proceso |
+| 2026-11-27 00:58 | Consulta DHCP y ping básico | Host / Metasploitable 2 | IP real `192.168.56.102`; cuatro respuestas ICMP correctas | Falta prueba desde Kali | `01_documentacion/configuracion_red.md` | En proceso |
+| 2026-11-27 01:02 | Cierre documental | Host | Estado y pendientes registrados | Metasploitable no respondió al apagado ACPI dentro de 20 s; sigue aislada | `ESTADO_PROYECTO.md` | En proceso |
+| 2026-11-27 01:16 | Ajuste de recursos y nuevo arranque | Kali | RAM reducida de 4 GiB a 2 GiB; VM encendida y con IP `192.168.56.103` | La consola sigue sin salida visible; no se inició sesión | `02_evidencias/01_entorno/02_kali_consola.png` | Requiere intervención manual |
+| 2026-11-27 01:17 | Prueba de conectividad de VMs | Host / Kali / Metasploitable 2 | Cuatro respuestas ICMP exitosas a `192.168.56.103` y cuatro a `192.168.56.102` | Falta ping originado desde Kali | `01_documentacion/configuracion_red.md` | En proceso |
+| 2026-11-27 01:24 | Diagnóstico y corrección de vídeo | Kali | Se habilitó el monitor virtual principal; la consola presenta el formulario de inicio de sesión | La pantalla negra se originaba en un diseño de monitor inválido informado por Guest Additions | `02_evidencias/01_entorno/02_kali_consola.png` | Completado |

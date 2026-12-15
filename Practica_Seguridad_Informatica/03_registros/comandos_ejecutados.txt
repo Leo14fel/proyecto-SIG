@@ -1,0 +1,46 @@
+REGISTRO DE COMANDOS EJECUTADOS POR EL ASISTENTE
+Fecha: 2026-11-27, zona horaria -04:00
+
+Solo se ejecutaron diagnósticos, configuración de red de VirtualBox, arranque/apagado y conectividad básica. No se ejecutaron exploits ni comandos dentro de Kali/Metasploitable.
+
+1) VBoxManage --version
+   Resultado: 7.2.20r175154.
+
+2) VBoxManage list vms; VBoxManage list runningvms
+   Resultado: se encontraron `kali-linux-2026.2-virtualbox-amd64` y `Metasploitable2`.
+
+3) VBoxManage list hostonlyifs; VBoxManage list dhcpservers
+   Resultado: Host-Only 192.168.56.1/24; DHCP 192.168.56.101-192.168.56.254.
+
+4) VBoxManage showvminfo <VM> --machinereadable
+   Resultado: se detectó NAT en NIC 1 de Kali y Host-Only en NIC 2; Metasploitable tenía Host-Only en NIC 1.
+
+5) VBoxManage modifyvm kali-linux-2026.2-virtualbox-amd64 --nic1 hostonly --hostonlyadapter1 "VirtualBox Host-Only Ethernet Adapter" --nic2 none
+   Resultado: Kali quedó con una única NIC Host-Only y sin NAT.
+
+6) VBoxManage startvm Metasploitable2 --type headless; VBoxManage startvm kali-linux-2026.2-virtualbox-amd64 --type headless
+   Resultado: ambas VMs iniciaron; Metasploitable llegó a login. Kali no terminó de arrancar durante la observación por presión de memoria.
+
+7) VBoxManage controlvm <VM> screenshotpng <ruta-de-evidencia>
+   Resultado: se guardaron dos capturas reales de consola.
+
+8) VBoxManage dhcpserver findlease --interface "VirtualBox Host-Only Ethernet Adapter" --mac-address 080027939B8C
+   Resultado: Metasploitable 2 recibió 192.168.56.102, estado acked.
+
+9) Test-Connection -ComputerName 192.168.56.102 -Count 4
+   Resultado: cuatro respuestas Success desde el host.
+
+10) VBoxManage controlvm <VM> acpipowerbutton
+   Resultado: Kali se apagó. Metasploitable continuaba running tras la ventana de 20 segundos.
+
+11) VBoxManage modifyvm kali-linux-2026.2-virtualbox-amd64 --memory 2048
+    Resultado: RAM de Kali ajustada de 4096 MiB a 2048 MiB con autorización del estudiante.
+
+12) VBoxManage startvm kali-linux-2026.2-virtualbox-amd64 --type headless
+    Resultado: Kali se inició en la red Host-Only y recibió la IP DHCP 192.168.56.103.
+
+13) Test-Connection -ComputerName 192.168.56.102 -Count 4; Test-Connection -ComputerName 192.168.56.103 -Count 4
+    Resultado: cuatro respuestas Success para cada VM.
+
+14) VBoxManage controlvm kali-linux-2026.2-virtualbox-amd64 setvideomodehint 1280 800 32 0 yes 0 0
+    Resultado: monitor virtual principal habilitado. La captura posterior muestra el inicio de sesión de Kali.

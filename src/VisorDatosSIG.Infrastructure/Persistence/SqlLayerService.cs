@@ -109,7 +109,7 @@ public sealed class SqlLayerService(VisorDatosSigDbContext dbContext) : ISqlLaye
         };
     }
 
-    private const string SearchCollation = "Latin1_General_100_CI_AI";
+    private string SearchCollation => dbContext.Database.IsNpgsql() ? "sig_search" : "Latin1_General_100_CI_AI";
 
     private async Task<SqlSearchPage> SearchManzanasAsync(string query, int skip, int take, string? field, string? comparison, CancellationToken token)
     {

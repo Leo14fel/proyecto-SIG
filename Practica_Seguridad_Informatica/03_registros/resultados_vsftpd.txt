@@ -1,0 +1,6 @@
+Estado: NO EJECUTADO.
+
+No se lanzó el módulo de VSFTPD ni se obtuvo una sesión. La ejecución corresponde al estudiante y solo puede realizarse después de verificar Kali, su IP Host-Only y la conectividad contra 192.168.56.102.
+
+Resultado esperado según la guía: una shell root sobre la VM Metasploitable 2.
+Resultado observado: no disponible; no se debe inferir éxito.

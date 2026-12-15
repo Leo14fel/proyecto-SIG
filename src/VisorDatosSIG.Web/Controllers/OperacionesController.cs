@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Densify;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.Operation.Union;
+using Npgsql;
 using VisorDatosSIG.Application;
 using VisorDatosSIG.Domain.Entities;
 using VisorDatosSIG.Infrastructure.Persistence;
@@ -43,12 +44,18 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
 
     private async Task<bool> SchemaReadyAsync(CancellationToken ct)
     {
-        var ready = await db.Database.SqlQueryRaw<int>("""
+        var readinessQuery = db.Database.IsNpgsql() ? """
+            SELECT CASE WHEN to_regclass('public."WaterAssignments"') IS NOT NULL
+                AND to_regclass('public."WaterTasks"') IS NOT NULL
+                AND to_regclass('public."WorkerPositions"') IS NOT NULL
+                AND to_regclass('public."WaterEvidence"') IS NOT NULL THEN 1 ELSE 0 END AS "Value"
+            """ : """
             SELECT CASE WHEN OBJECT_ID(N'dbo.WaterAssignments', N'U') IS NOT NULL
                 AND OBJECT_ID(N'dbo.WaterTasks', N'U') IS NOT NULL
                 AND OBJECT_ID(N'dbo.WorkerPositions', N'U') IS NOT NULL
                 AND OBJECT_ID(N'dbo.WaterEvidence', N'U') IS NOT NULL THEN 1 ELSE 0 END AS [Value]
-            """).SingleAsync(ct);
+            """;
+        var ready = await db.Database.SqlQueryRaw<int>(readinessQuery).SingleAsync(ct);
         return ready == 1;
     }
 
@@ -158,6 +165,11 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 1205 or 2601 or 2627 })
         { return Conflict(new { message = "Otra asignación tomó una de estas conexiones. Calcula nuevamente." }); }
         catch (SqlException ex) when (ex.Number == 1205)
+        { return Conflict(new { message = "La ruta coincidió con otra actualización. Calcula nuevamente." }); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.UniqueViolation })
+        { return Conflict(new { message = "Otra asignación tomó una de estas conexiones. Calcula nuevamente." }); }
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         { return Conflict(new { message = "La ruta coincidió con otra actualización. Calcula nuevamente." }); }
         return Json(new { assignment.Id });
     }
