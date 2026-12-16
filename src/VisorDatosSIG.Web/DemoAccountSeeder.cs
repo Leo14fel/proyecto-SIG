@@ -1,5 +1,5 @@
 using System.Data;
-using Microsoft.Data.SqlClient;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using VisorDatosSIG.Domain.Entities;
@@ -13,22 +13,24 @@ internal sealed class DemoAccountSeeder(
     IConfiguration configuration,
     ILogger<DemoAccountSeeder> logger) : BackgroundService
 {
-    private static readonly (string Login, string Role)[] Accounts =
+    private static readonly (string Login, string Role, string PasswordKey)[] Accounts =
     [
-        ("demo.admin", "Administrador"),
-        ("demo.catastro", "Catastro"),
-        ("demo.lectura", "Lecturador"),
-        ("demo.corte", "Cortador"),
-        ("demo.reconexion", "Reconexion"),
-        ("demo.consulta", "Consultor")
+        ("demo.admin", "Administrador", "Administrador"),
+        ("demo.catastro", "Catastro", "Catastro"),
+        ("demo.lectura", "Lecturador", "Lecturador"),
+        ("demo.corte", "Cortador", "Cortador"),
+        ("demo.reconexion", "Reconexion", "Reconexion"),
+        ("demo.consulta", "Consultor", "Consultor"),
+        ("cortador", WaterOperations.Cutter, "CortadorPrueba"),
+        ("reconector", WaterOperations.Reconnector, "ReconectorPrueba")
     ];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        foreach (var (login, roleName) in Accounts)
+        foreach (var (login, roleName, passwordKey) in Accounts)
         {
-            var password = configuration[$"DemoAccounts:{roleName}"];
-            if (string.IsNullOrEmpty(password))
+            var password = configuration[$"DemoAccounts:{passwordKey}"];
+            if (string.IsNullOrWhiteSpace(password))
                 continue;
 
             if (password.Length < 12)
@@ -41,7 +43,9 @@ internal sealed class DemoAccountSeeder(
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<VisorDatosSigDbContext>();
-                var strategy = new SqlServerRetryingExecutionStrategy(db, maxRetryCount: 2);
+                IExecutionStrategy strategy = db.Database.IsSqlServer()
+                    ? new SqlServerRetryingExecutionStrategy(db, maxRetryCount: 2)
+                    : db.Database.CreateExecutionStrategy();
 
                 await strategy.ExecuteAsync(async cancellationToken =>
                 {
@@ -89,9 +93,9 @@ internal sealed class DemoAccountSeeder(
                 }, stoppingToken);
             }
             catch (Exception error) when (!stoppingToken.IsCancellationRequested &&
-                error is SqlException or DbUpdateException or RetryLimitExceededException)
+                error is DbException or DbUpdateException or RetryLimitExceededException or TimeoutException or InvalidOperationException)
             {
-                logger.LogError(error, "No se pudo crear {Login} en SQL Server.", login);
+                logger.LogError(error, "No se pudo crear la cuenta de prueba {Login}.", login);
             }
         }
     }
