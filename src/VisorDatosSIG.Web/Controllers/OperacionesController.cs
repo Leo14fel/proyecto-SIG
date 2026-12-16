@@ -121,8 +121,11 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
         StreetPlan plan;
         try { plan = router.Plan(input.Start, points.Select(x => (x.Key, x.Value)), input.Count, ct); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
-        if (plan.Stops.Length != input.Count)
-            return Conflict(new { message = $"Solo hay {plan.Stops.Length} conexiones elegibles alcanzables desde ese punto." });
+        if (plan.Stops.Length == 0)
+            return Conflict(new { message = "No hay conexiones alcanzables desde esa calle. Marca otro punto de partida cerca de las conexiones disponibles." });
+        // La vista previa puede ofrecer menos paradas. Nunca reducir una ruta ya confirmada.
+        if (input.Preview is not null && plan.Stops.Length != input.Count)
+            return Conflict(new { message = "Cambió la disponibilidad de la ruta. Vuelve a calcularla." });
 
         var signature = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new { input.WorkerId, input.Reconnect, input.Start, plan })));

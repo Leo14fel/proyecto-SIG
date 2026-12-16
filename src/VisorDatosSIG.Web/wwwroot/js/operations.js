@@ -62,6 +62,8 @@
         const calculate = get('calculate-assignment');
         const save = get('save-assignment');
         const form = get('assignment-form');
+        const count = get('operation-count');
+        const saveLabel = save.querySelector('span');
         let start, marker, draft, busy = false, revision = 0, staffRequest = 0;
         function syncButtons() {
             calculate.disabled = busy || !staff.value || !start;
@@ -70,6 +72,7 @@
         function invalidate() {
             revision++;
             draft = null;
+            saveLabel.textContent = 'Guardar asignación';
             syncButtons();
             route.clearLayers();
             get('operation-stops').replaceChildren();
@@ -93,14 +96,19 @@
             } finally { syncButtons(); }
         }
         kind.addEventListener('change', workers);
-        staff.addEventListener('change', invalidate);
-        get('operation-count').addEventListener('input', invalidate);
+        function changed() {
+            invalidate();
+            status(!staff.value ? 'Selecciona un trabajador.' : !start
+                ? 'Marca el punto de partida en el mapa.' : 'Pulsa Calcular ruta antes de guardar.');
+        }
+        staff.addEventListener('change', changed);
+        count.addEventListener('input', changed);
         map.on('click', e => {
             start = { lat: e.latlng.lat, lng: e.latlng.lng };
             invalidate();
             if (marker) marker.setLatLng(e.latlng);
             else marker = L.marker(e.latlng).addTo(map);
-            status('Punto de partida seleccionado.');
+            status(staff.value ? 'Punto de partida seleccionado. Pulsa Calcular ruta.' : 'Selecciona un trabajador.');
         });
         async function plan(persist) {
             if (busy) return;
@@ -111,7 +119,7 @@
             if (!persist) invalidate();
             const version = revision;
             const input = { workerId: Number(staff.value), reconnect: kind.value === 'reconnect',
-                count: Number(get('operation-count').value), start, preview: persist ? draft : null };
+                count: Number(count.value), start, preview: persist ? draft : null };
             busy = true;
             syncButtons();
             status(persist ? 'Guardando…' : 'Calculando sobre la red de vías…');
@@ -122,14 +130,23 @@
                     return status('Asignación guardada #' + data.id);
                 }
                 if (version !== revision) return;
-                draft = data.preview;
+                const total = data.stops.length;
+                if (!total || !data.preview) return status('No se obtuvo una ruta válida. Vuelve a calcularla.');
+                const tasks = total === 1 ? '1 tarea' : total + ' tareas';
+                const partial = total < input.count;
+                if (partial) count.value = total;
                 L.polyline(data.path.map(coords), { weight: 5 }).addTo(route);
                 data.stops.forEach((stop, i) => {
                     L.circleMarker(coords(stop.point)).bindTooltip(String(i + 1), { permanent: true }).addTo(route);
                     get('operation-stops').append(node('li', [stop.code, stop.nombre].filter(Boolean).join(' · ') || '#' + stop.id));
                 });
                 map.fitBounds(route.getBounds(), { padding: [24, 24], maxZoom: 17 });
-                status(data.stops.length + ' tareas · ' + (data.meters / 1000).toFixed(2) + ' km sobre la red');
+                draft = data.preview;
+                saveLabel.textContent = 'Guardar ' + tasks;
+                const summary = tasks + ' · ' + (data.meters / 1000).toFixed(2) + ' km sobre la red';
+                status(partial
+                    ? 'De las ' + input.count + ' solicitadas, solo se pueden asignar ' + total + '. Revisa la ruta antes de guardar. ' + summary
+                    : summary + ' · Ya puedes guardar la asignación.');
             } catch (error) { if (version === revision) status(error.message); }
             finally { busy = false; syncButtons(); }
         }
