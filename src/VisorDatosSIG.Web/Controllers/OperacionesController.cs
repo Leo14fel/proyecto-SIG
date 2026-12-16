@@ -90,6 +90,22 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
         return RedirectToAction("Detalle", "Registros", new { capa = "codigos-fijos", id });
     }
 
+    private IQueryable<CodigoFijo> Available(bool reconnect) =>
+        db.CodigosFijos.AsNoTracking().Where(x => x.Estado == WaterOperations.InitialState(reconnect)
+            && x.Geom != null && !db.WaterTasks.Any(t => t.CodeId == x.IdCodigo && t.CompletedUtc == null));
+
+    [Authorize(Roles = "Administrador")]
+    [HttpGet("Destinos")]
+    public async Task<IActionResult> Destinos(bool reconnect, CancellationToken ct)
+    {
+        if (!await SchemaReadyAsync(ct))
+            return Conflict(new { message = "Las tablas de operaciones no están disponibles." });
+        var rows = await Available(reconnect).OrderBy(x => x.IdCodigo)
+            .Select(x => new { x.IdCodigo, x.CodFijoValor, x.Geom }).ToListAsync(ct);
+        return Json(rows.Where(x => x.Geom is Point { IsEmpty: false, SRID: 4326 })
+            .Select(x => new { id = x.IdCodigo, code = x.CodFijoValor, lat = x.Geom!.Coordinate.Y, lng = x.Geom.Coordinate.X }));
+    }
+
     [Authorize(Roles = "Administrador")]
     [HttpPost("Ruta")]
     public async Task<IActionResult> Ruta([FromBody] RouteInput? input, CancellationToken ct)
@@ -101,12 +117,19 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
         if (!await Staff(WaterOperations.Role(input.Reconnect)).AnyAsync(u => u.IdUsuario == input.WorkerId, ct))
             return BadRequest(new { message = "El trabajador no está activo o no tiene el rol requerido." });
 
-        var candidates = await db.CodigosFijos.AsNoTracking()
-            .Where(x => x.Estado == WaterOperations.InitialState(input.Reconnect) && x.Geom != null
-                && !db.WaterTasks.Any(t => t.CodeId == x.IdCodigo && t.CompletedUtc == null))
+        var eligible = Available(input.Reconnect);
+        if (input.DestinationIds is { } ids)
+        {
+            if (ids.Length != input.Count || ids.Distinct().Count() != ids.Length || ids.Any(id => id <= 0))
+                return BadRequest(new { message = "Selecciona de 1 a 50 conexiones distintas." });
+            eligible = eligible.Where(x => ids.Contains(x.IdCodigo));
+        }
+        var candidates = await eligible
             .OrderBy(x => x.IdCodigo).Select(x => new { x.IdCodigo, x.CodFijoValor, x.Nombre, x.Geom }).ToListAsync(ct);
         var points = candidates.Where(x => x.Geom is Point { IsEmpty: false, SRID: 4326 })
             .ToDictionary(x => x.IdCodigo, x => new MapPoint(x.Geom!.Coordinate.Y, x.Geom.Coordinate.X));
+        if (input.DestinationIds is not null && points.Count != input.Count)
+            return Conflict(new { message = "Hay destinos que ya no están disponibles. Actualiza los puntos del mapa." });
         if (points.Count == 0)
             return Conflict(new { message = input.Reconnect
                 ? "No hay conexiones cortadas disponibles para reconexión."
@@ -121,6 +144,8 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
         StreetPlan plan;
         try { plan = router.Plan(input.Start, points.Select(x => (x.Key, x.Value)), input.Count, ct); }
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        if (input.DestinationIds is not null && plan.Stops.Length != input.Count)
+            return Conflict(new { message = "No hay ruta por calles hasta todos los destinos. Cambia el origen o quita los puntos inaccesibles." });
         if (plan.Stops.Length == 0)
             return Conflict(new { message = "No hay conexiones alcanzables desde esa calle. Marca otro punto de partida cerca de las conexiones disponibles." });
         // La vista previa puede ofrecer menos paradas. Nunca reducir una ruta ya confirmada.
@@ -128,7 +153,7 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
             return Conflict(new { message = "Cambió la disponibilidad de la ruta. Vuelve a calcularla." });
 
         var signature = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { input.WorkerId, input.Reconnect, input.Start, plan })));
+            new { input.WorkerId, input.Reconnect, input.Start, manual = input.DestinationIds is not null, plan })));
         if (input.Preview is null)
         {
             var byId = candidates.ToDictionary(c => c.IdCodigo);
@@ -300,16 +325,16 @@ public sealed class OperacionesController(VisorDatosSigDbContext db, IDataProtec
                 || a.Tasks.Any(t => t.CompletedUtc >= from && t.CompletedUtc < until))
             .OrderByDescending(a => a.Id).Take(50)
             .Select(a => new { a.Id, a.WorkerId, a.Reconnect, a.RouteJson, name = db.Usuarios.Where(u => u.IdUsuario == a.WorkerId).Select(u => u.Nombre).FirstOrDefault(),
-                tasks = a.Tasks.OrderBy(t => t.Sequence).Select(t => new { t.Id, t.Sequence, t.CompletedUtc, t.Observed, t.Observation, t.Meter, t.Reading, t.ReportLat, t.ReportLng,
+                tasks = a.Tasks.OrderBy(t => t.Sequence).Select(t => new { t.Id, t.Sequence, t.Latitude, t.Longitude, t.CompletedUtc, t.Observed, t.Observation, t.Meter, t.Reading, t.ReportLat, t.ReportLng,
                     evidence = t.Evidence.OrderBy(e => e.Id).Select(e => e.Id) }) })
             .ToListAsync(ct);
         var ids = assignments.Select(a => a.Id).ToArray();
         var positions = await db.WorkerPositions.AsNoTracking().Where(p => ids.Contains(p.AssignmentId) && p.RecordedUtc >= from && p.RecordedUtc < until)
             .OrderByDescending(p => p.RecordedUtc).Take(5000).Select(p => new { p.AssignmentId, p.Latitude, p.Longitude, p.RecordedUtc }).ToListAsync(ct);
-        return Json(new { assignments, positions });
+        return Json(new { assignments, positions, serverUtc = DateTime.UtcNow });
     }
 
-    public sealed record RouteInput(int WorkerId, bool Reconnect, int Count, MapPoint Start, string? Preview);
+    public sealed record RouteInput(int WorkerId, bool Reconnect, int Count, MapPoint Start, string? Preview, int[]? DestinationIds = null);
     public sealed record GpsInput(double Lat, double Lng, double Accuracy)
     {
         public MapPoint Point => new(Lat, Lng);

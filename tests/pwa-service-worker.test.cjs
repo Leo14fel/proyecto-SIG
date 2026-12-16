@@ -111,7 +111,7 @@ test('elimina únicamente versiones antiguas de su propia caché', async () => {
   await sw.caches.open('otra-app-v1');
   await sw.dispatch('install');
   await sw.dispatch('activate');
-  assert.deepEqual((await sw.caches.keys()).sort(), ['otra-app-v1', 'visordatos-static-v6']);
+  assert.deepEqual((await sw.caches.keys()).sort(), ['otra-app-v1', 'visordatos-static-v7']);
 });
 
 test('no intercepta recursos de dominios externos', async () => {

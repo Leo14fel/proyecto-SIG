@@ -68,12 +68,119 @@
         const confirmStart = get('confirm-start');
         const coordinates = get('start-coordinates');
         let start, marker, draft, editing = false, busy = false, revision = 0, staffRequest = 0;
+        const mode = get('destination-mode');
+        const manual = () => mode.value === 'manual';
+        const pins = L.featureGroup().addTo(map);
+        const chosen = new Map();
+        let loading = false, generation = 0, available = 0, loaded = false, hasWorkers = false;
+        const caption = p => 'Código ' + (p.code ?? '#' + p.id);
+        function updateSelection() {
+            const summary = get('destination-summary');
+            summary.textContent = !start ? 'Confirma el origen para ver los destinos.'
+                : loading ? 'Cargando conexiones…'
+                : !loaded ? 'Pulsa Actualizar puntos para consultar las conexiones disponibles.'
+                : chosen.size + ' de 50 seleccionados · ' + available + ' disponibles';
+            const chips = get('chosen-destinations');
+            chips.replaceChildren();
+            for (const item of chosen.values()) {
+                const remove = node('button', caption(item.point) + ' ×', 'btn btn-sm btn-outline-primary');
+                remove.type = 'button';
+                remove.setAttribute('aria-label', 'Quitar ' + caption(item.point));
+                remove.onclick = () => toggle(item);
+                chips.append(remove);
+            }
+        }
+        function toggle(item) {
+            if (busy || !manual() || !start || loading) return;
+            const { point, pin } = item;
+            const add = !chosen.has(point.id);
+            if (add && chosen.size >= 50) return status('Máximo 50 destinos por ruta.');
+            if (add) chosen.set(point.id, item);
+            else chosen.delete(point.id);
+            pin.setStyle({ fillColor: add ? '#1759bc' : '#ba5005' });
+            pin.setRadius(add ? 10 : 7);
+            invalidate();
+            updateSelection();
+            status(chosen.size ? 'Pulsa Calcular ruta o toca otro punto para cambiar la selección.'
+                : 'Toca una conexión naranja para agregarla.');
+        }
+        function resetDestinations() {
+            generation++;
+            pins.clearLayers();
+            chosen.clear();
+            available = 0;
+            loaded = loading = false;
+            invalidate();
+            updateSelection();
+        }
+        async function loadDestinations() {
+            resetDestinations();
+            if (!manual() || !start) return;
+            pins.addTo(map);
+            const version = generation;
+            loading = true;
+            syncButtons();
+            updateSelection();
+            try {
+                const points = await request('Destinos?reconnect=' + (kind.value === 'reconnect'));
+                if (version !== generation) return;
+                available = points.length;
+                for (const point of points) {
+                    const pin = L.circleMarker(coords(point), { radius: 7, color: '#fff', weight: 2,
+                        fillColor: '#ba5005', fillOpacity: 1, bubblingMouseEvents: false })
+                        .bindTooltip(caption(point)).addTo(pins);
+                    pin.on('click', () => toggle({ point, pin }));
+                }
+                loaded = true;
+                if (available) {
+                    map.fitBounds(pins.getBounds().extend(marker.getLatLng()), { padding: [40, 68], maxZoom: 17 });
+                    status('Toca los puntos naranjas para agregarlos. Toca los azules para quitarlos.');
+                } else status(kind.value === 'reconnect'
+                    ? 'No hay conexiones cortadas libres para reconexión.'
+                    : 'No hay destinos libres. En Registros geográficos marca conexiones para corte y actualiza los puntos.');
+            } catch (error) {
+                if (version === generation) status(error.message);
+            } finally {
+                if (version === generation) {
+                    loading = false;
+                    updateSelection();
+                    syncButtons();
+                }
+            }
+        }
+        function displayMode() {
+            get('count-field').hidden = manual();
+            get('destination-tools').hidden = !manual();
+            count.disabled = manual();
+        }
+        displayMode();
+        mode.addEventListener('change', () => {
+            displayMode();
+            loadDestinations();
+            changed();
+        });
+        get('reload-destinations').addEventListener('click', loadDestinations);
+        get('clear-destinations').addEventListener('click', () => {
+            if (busy || editing) return;
+            for (const { pin } of chosen.values()) {
+                pin.setStyle({ fillColor: '#ba5005' });
+                pin.setRadius(7);
+            }
+            chosen.clear();
+            changed();
+            updateSelection();
+        });
         function syncButtons() {
             selectStart.disabled = busy || editing;
             selectStart.setAttribute('aria-pressed', String(editing));
             selectStart.textContent = start ? 'Cambiar punto de partida' : 'Seleccionar punto de partida';
             confirmStart.disabled = busy || !editing || !marker;
-            calculate.disabled = busy || !staff.value || !start;
+            kind.disabled = mode.disabled = busy;
+            staff.disabled = busy || !hasWorkers;
+            count.disabled = busy || manual();
+            get('reload-destinations').disabled = busy || loading || !start;
+            get('clear-destinations').disabled = busy || editing || !chosen.size;
+            calculate.disabled = busy || !staff.value || !start || (manual() && !chosen.size);
             save.disabled = busy || !draft;
         }
         function invalidate() {
@@ -88,13 +195,13 @@
             const version = ++staffRequest;
             const currentKind = kind.value;
             staff.replaceChildren(new Option('Cargando trabajadores…', ''));
-            staff.disabled = true;
+            hasWorkers = false;
             invalidate();
             try {
                 const list = await request('Trabajadores?reconnect=' + (currentKind === 'reconnect'));
                 if (version !== staffRequest) return;
                 staff.replaceChildren(new Option(list.length ? 'Selecciona un trabajador' : 'Sin trabajadores disponibles', ''), ...list.map(u => new Option(u.nombre, u.id)));
-                staff.disabled = list.length === 0;
+                hasWorkers = list.length > 0;
                 status(list.length ? 'Selecciona un trabajador.' : 'No hay trabajadores activos con el rol de ' + (currentKind === 'reconnect' ? 'Reconector.' : 'Cortador.'));
             } catch (error) {
                 if (version !== staffRequest) return;
@@ -102,10 +209,19 @@
                 status(error.message);
             } finally { syncButtons(); }
         }
-        kind.addEventListener('change', workers);
+        kind.addEventListener('change', async () => {
+            resetDestinations();
+            const version = generation;
+            await workers();
+            if (version === generation && start && manual() && !staff.disabled) loadDestinations();
+        });
         function changed() {
             invalidate();
             if (!staff.value) return status('Selecciona un trabajador.');
+            if (start && manual() && !chosen.size) {
+                if (loaded && !available) return status('No hay conexiones libres para esta operación.');
+                return status('Selecciona conexiones disponibles en el mapa.');
+            }
             if (start) return status('Pulsa Calcular ruta antes de guardar.');
             if (!editing) return status('Pulsa Seleccionar punto de partida.');
             status(marker ? 'Confirma la posición del marcador verde.' : 'Toca una calle en el mapa.');
@@ -121,7 +237,10 @@
             if (busy || editing) return;
             editing = true;
             start = null;
+            if (loading) resetDestinations();
+            pins.remove();
             invalidate();
+            updateSelection();
             get('operation-map').classList.add('selecting-start');
             if (marker) {
                 marker.dragging.enable();
@@ -130,7 +249,11 @@
             status('Toca una calle en el mapa y confirma el punto de partida.');
         });
         map.on('click', e => {
-            if (busy || start) return;
+            if (busy) return;
+            if (start) {
+                if (manual() && available) status('Toca un punto de conexión, no una calle. Para cambiar el origen pulsa Cambiar punto de partida.');
+                return;
+            }
             if (!editing) return status('Pulsa Seleccionar punto de partida para elegir una calle.');
             if (marker) marker.setLatLng(e.latlng);
             else {
@@ -152,36 +275,48 @@
             get('operation-map').classList.remove('selecting-start');
             showCoordinates();
             syncButtons();
+            if (manual()) {
+                if (!loaded) return loadDestinations();
+                pins.addTo(map);
+                updateSelection();
+                return status('Inicio confirmado. Revisa tus destinos o actualiza los puntos.');
+            }
             status(staff.value ? 'Inicio confirmado. Pulsa Calcular ruta.' : 'Inicio confirmado. Selecciona un trabajador.');
         });
         async function plan(persist) {
             if (busy) return;
             if (!start) return status('Selecciona y confirma el punto de partida antes de calcular.');
             if (!staff.value) return status('Selecciona un trabajador.');
+            if (manual() && !chosen.size) return status('Elige al menos una conexión disponible en el mapa.');
             if (!form.reportValidity()) return;
             if (persist && !draft) return;
             if (!persist) invalidate();
             const version = revision;
             const input = { workerId: Number(staff.value), reconnect: kind.value === 'reconnect',
-                count: Number(count.value), start, preview: persist ? draft : null };
+                count: manual() ? chosen.size : Number(count.value), start, preview: persist ? draft : null,
+                destinationIds: manual() ? [...chosen.keys()] : null };
             busy = true;
             syncButtons();
             status(persist ? 'Guardando…' : 'Calculando sobre la red de vías…');
             try {
                 const data = await request('Ruta', input);
                 if (persist) {
-                    invalidate();
-                    return status('Asignación guardada #' + data.id);
+                    resetDestinations();
+                    return status('Asignación guardada #' + data.id + (manual() ? '. Actualiza los puntos para otra ruta.' : ''));
                 }
                 if (version !== revision) return;
                 const total = data.stops.length;
                 if (!total || !data.preview) return status('No se obtuvo una ruta válida. Vuelve a calcularla.');
+                if (manual() && (total !== chosen.size || data.stops.some(s => !chosen.has(s.id))))
+                    return status('La selección cambió. Actualiza los destinos antes de guardar.');
                 const tasks = total === 1 ? '1 tarea' : total + ' tareas';
                 const partial = total < input.count;
                 if (partial) count.value = total;
-                L.polyline(data.path.map(coords), { weight: 5 }).addTo(route);
+                L.polyline(data.path.map(coords), { weight: 5, interactive: false }).addTo(route);
                 data.stops.forEach((stop, i) => {
-                    L.circleMarker(coords(stop.point)).bindTooltip(String(i + 1), { permanent: true }).addTo(route);
+                    L.circleMarker(coords(stop.point), { interactive: false, fillOpacity: 1, fillColor: '#1759bc',
+                        color: '#fff', radius: 11 }).bindTooltip(String(i + 1),
+                        { permanent: true, direction: 'center', className: 'route-number' }).addTo(route);
                     get('operation-stops').append(node('li', [stop.code, stop.nombre].filter(Boolean).join(' · ') || '#' + stop.id));
                 });
                 map.fitBounds(route.getBounds().extend(marker.getLatLng()), { padding: [40, 68], maxZoom: 17 });
@@ -213,6 +348,7 @@
             playback.clearLayers();
             playLabel.textContent = 'Reproducir recorrido';
         }
+        const boliviaTime = new Intl.DateTimeFormat('es-BO', { timeZone: 'America/La_Paz', timeStyle: 'medium' });
         async function refresh() {
             if (busy || playing) return;
             busy = true;
@@ -224,7 +360,9 @@
                 paths.clearLayers();
                 tracks = [];
                 const cards = get('operation-stops');
+                const expanded = new Set([...cards.querySelectorAll('details[open]')].map(c => c.dataset.assignment));
                 cards.replaceChildren();
+                const now = Date.parse(data.serverUtc);
                 const names = new Map([...worker.options].slice(1).map(option => [option.value, option.text]));
                 for (const a of data.assignments) {
                     if (!names.has(String(a.workerId))) {
@@ -236,17 +374,43 @@
                     const actual = samples.map(p => [p.latitude, p.longitude]);
                     const planned = JSON.parse(a.routeJson).map(coords);
                     if (planned.length) L.polyline(planned, { color: '#2563eb', dashArray: '5 8' }).addTo(paths);
+                    const done = a.tasks.filter(t => t.completedUtc).length;
+                    const complete = done === a.tasks.length;
+                    const name = a.name || 'Trabajador';
+                    const stamp = samples.at(-1)?.recordedUtc;
+                    const last = stamp && new Date(stamp.endsWith('Z') ? stamp : stamp + 'Z');
+                    const recent = last && now - last <= 60000;
+                    const state = complete ? 'Finalizado' : !last ? 'Sin ubicación' : recent ? 'GPS activo' : 'Sin señal reciente';
+                    const locationLabel = state + (last ? ' · Último GPS ' + boliviaTime.format(last) : '');
                     if (actual.length) {
                         tracks.push(actual);
                         L.polyline(actual, { color: '#0f766e', weight: 4 }).addTo(paths);
-                        const last = samples.at(-1);
-                        L.circleMarker(actual.at(-1), { color: '#0f766e' })
-                            .bindTooltip(node('span', (a.name || 'Trabajador') + ' · ' + new Date(last.recordedUtc + (last.recordedUtc.endsWith('Z') ? '' : 'Z')).toLocaleTimeString('es-BO', { timeZone: 'America/La_Paz' }))).addTo(paths);
+                        L.circleMarker(actual.at(-1), { radius: 10, color: '#fff', weight: 3, fillOpacity: 1,
+                            fillColor: complete ? '#64748b' : recent ? '#087744' : '#b45309' })
+                            .bindTooltip(node('span', name + ' · ' + locationLabel),
+                                { permanent: !complete, direction: 'top', offset: [0, -10] }).addTo(paths);
                     }
                     const card = node('details', '', 'record-item mb-2');
-                    card.append(node('summary', label(a.reconnect) + ' #' + a.id + ' · ' + (a.name || 'Trabajador')));
+                    card.dataset.assignment = String(a.id);
+                    card.open = expanded.has(String(a.id));
+                    const summary = node('summary', label(a.reconnect) + ' #' + a.id + ' · ' + name);
+                    const progress = node('progress', '');
+                    progress.max = a.tasks.length || 1;
+                    progress.value = done;
+                    progress.setAttribute('aria-label', 'Avance de la asignación ' + a.id);
+                    summary.append(node('span', done + '/' + a.tasks.length + ' atendidas · ' + locationLabel,
+                        'd-block small mt-1'), progress);
+                    card.append(summary);
+                    if (actual.length) {
+                        const locate = node('button', 'Ver última ubicación', 'btn btn-sm btn-outline-primary');
+                        locate.onclick = () => map.setView(actual.at(-1), 17);
+                        card.append(locate);
+                    }
                     const list = node('ol', '', 'mt-2');
                     a.tasks.forEach(t => {
+                        L.circleMarker([t.latitude, t.longitude], { radius: 6, color: '#fff', fillOpacity: 1,
+                            fillColor: t.completedUtc ? '#64748b' : '#1759bc' })
+                            .bindTooltip('Parada ' + t.sequence + ' · #' + a.id).addTo(paths);
                         const row = node('li', t.completedUtc ? (t.observed ? 'Observado' : 'Realizado') : 'Pendiente');
                         if (t.completedUtc) {
                             const utc = new Date(t.completedUtc + (t.completedUtc.endsWith('Z') ? '' : 'Z'));
@@ -390,7 +554,13 @@
         }
         async function startTracking(id) {
             if (!native && tracking === id) return;
-            if (!native) { stopTracking(); tracking = id; track(id); return; }
+            if (!native) {
+                stopTracking();
+                tracking = id;
+                status('Solicitando GPS para el recorrido #' + id + '…');
+                track(id);
+                return;
+            }
             try {
                 await nativeRequest('track/' + id + '#' + encodeURIComponent(token));
                 tracking = id;
@@ -400,12 +570,13 @@
         async function track(id) {
             if (tracking !== id) return;
             try {
-                if (!document.hidden && !saving && !nativePending) {
+                if (document.hidden) status('Seguimiento pausado. Mantén Mis tareas visible para enviar GPS.');
+                else if (!saving && !nativePending) {
                     const gps = await locate();
                     if (tracking !== id) return;
                     if (gps.accuracy <= 100) {
                         await request('Posicion/' + id, gps);
-                        status('Recorrido activo · ubicación enviada ' + new Date().toLocaleTimeString());
+                        if (tracking === id) status('Recorrido #' + id + ' activo · ubicación enviada ' + new Date().toLocaleTimeString());
                     } else status('Recorrido activo · esperando mejor precisión del GPS.');
                 }
             } catch (error) { if (tracking === id) status(error.message); }

@@ -1,4 +1,5 @@
-const STATIC_CACHE = 'visordatos-static-v6';
+const CACHE_PREFIX = 'visordatos-static-v';
+const STATIC_CACHE = CACHE_PREFIX + '7';
 const OFFLINE_URL = '/offline.html';
 const STATIC_ASSETS = [
   OFFLINE_URL, '/css/site.css', '/css/interface.css', '/js/site.js', '/js/geographic-search.js', '/js/operations.js', '/js/perspective.js', '/icons/ui.svg',
@@ -32,15 +33,14 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_URL)));
+    event.respondWith(fetch(request).catch(async () => (await caches.open(STATIC_CACHE)).match(OFFLINE_URL)));
     return;
   }
   if (!isCacheableStatic(request, url)) return;
-  event.respondWith(caches.match(request).then(cached => {
-    const network = fetch(request).then(response => {
-      if (mayStore(response)) caches.open(STATIC_CACHE).then(cache => cache.put(request, response.clone()));
-      return response;
-    });
-    return cached || network;
-  }));
+  const store = caches.open(STATIC_CACHE);
+  const network = fetch(request);
+  event.waitUntil(network.then(async response => {
+    if (mayStore(response)) await (await store).put(request, response.clone());
+  }).catch(() => {}));
+  event.respondWith(store.then(cache => cache.match(request)).then(cached => cached || network));
 });

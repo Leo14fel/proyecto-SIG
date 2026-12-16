@@ -202,6 +202,21 @@ body { color: var(--ui-ink); background: var(--ui-background); }
 }
 
 .operation-map.selecting-start { cursor: crosshair; }
+.operation-map .leaflet-tooltip.route-number {
+    color: white;
+    font-weight: 700;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    pointer-events: none;
+}
+#chosen-destinations { max-height: 8rem; overflow: auto; }
+[data-operation="monitor"] summary progress {
+    width: min(100%, 22rem);
+    height: .55rem;
+    accent-color: #087744;
+}
 .operation-map .route-start-pin::before {
     content: "";
     display: block;

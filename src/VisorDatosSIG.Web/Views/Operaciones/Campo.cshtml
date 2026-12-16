@@ -1,6 +1,6 @@
 @{ ViewData["Title"] = "Mis tareas"; }
 <section data-operation="field" class="detail-card">
-    <partial name="_ModuleHeading" model='("list", "Mis tareas", "Abre una parada de la ruta asignada para navegar o registrar el resultado.")' />
+    <partial name="_ModuleHeading" model='("list", "Mis tareas", "Pulsa Iniciar recorrido y permite el acceso al GPS. En la web, mantén Mis tareas visible para compartir tu ubicación.")' />
     @Html.AntiForgeryToken()
     <p id="operation-status" class="operation-feedback" role="status"></p>
     <div id="field-assignments"></div>
