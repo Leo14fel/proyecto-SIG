@@ -11,15 +11,22 @@ test('la vista previa parcial habilita Guardar solo para las paradas revisadas',
     const element = id => elements[id] ??= {
         addEventListener(event, fn) { this[event] = fn; },
         querySelector: () => element('label'),
+        classList: { add() {}, remove() {} }, setAttribute() {},
         replaceChildren() {}, append() {}, reportValidity: () => true
     };
     const root = { dataset: { operation: 'assign' }, querySelector: () => null,
         querySelectorAll: () => [], setAttribute() {}, removeAttribute() {} };
     const map = { setView() { return this; }, on(event, fn) { this[event] = fn; }, fitBounds() {} };
     const layer = () => ({ addTo() { return this; }, bindTooltip() { return this; },
-        clearLayers() {}, getBounds() {} });
+        clearLayers() {}, getBounds() { return { extend() { return this; } }; } });
     const L = { map: () => map, tileLayer: layer, featureGroup: layer,
-        marker: layer, polyline: layer, circleMarker: layer };
+        divIcon: options => options, polyline: layer, circleMarker: layer,
+        marker: latlng => { marker.setLatLng(latlng); return marker; } };
+    const marker = { ...layer(), on: map.on,
+        dragging: { enable() { this.active = true; }, disable() { this.active = false; } },
+        getLatLng() { return this.position; },
+        setLatLng(p) { this.position = p; this.move?.(); }
+    };
     const requests = [];
     const point = { lat: -16.38, lng: -60.96 };
     async function fetch(url, options) {
@@ -40,20 +47,47 @@ test('la vista previa parcial habilita Guardar solo para las paradas revisadas',
     const calculate = () => element('assignment-form').submit({ preventDefault() {} });
     element('operation-worker').value = '8';
     count.value = '10';
+    const select = element('select-start');
+    const confirm = element('confirm-start');
+    const button = element('calculate-assignment');
+    select.click();
+    assert.equal(confirm.disabled, true);
+    map.click({ latlng: { lat: -16, lng: -60 } });
+    assert.equal(confirm.disabled, false);
+    assert.equal(button.disabled, true);
+    calculate();
+    assert.equal(requests.length, 0);
+    marker.setLatLng(point);
+    assert.match(element('start-coordinates').textContent, /-16.380000, -60.960000/);
+    confirm.click();
+    assert.equal(marker.dragging.active, false);
+    assert.equal(button.disabled, false);
+    map.click({ latlng: { lat: -15, lng: -59 } });
+    assert.deepEqual(marker.getLatLng(), point);
     map.click({ latlng: point });
     assert.equal(save.disabled, true);
     calculate();
     await tick();
+    assert.deepEqual(requests[0].start, point);
     assert.equal(requests[0].count, 10);
     assert.equal(Number(count.value), 2);
     assert.equal(save.disabled, false);
     assert.equal(element('label').textContent, 'Guardar 2 tareas');
+    select.click();
+    assert.equal(marker.dragging.active, true);
+    assert.equal(button.disabled, true);
+    assert.equal(save.disabled, true);
+    const replacement = { lat: -16.381, lng: -60.961 };
+    map.click({ latlng: replacement });
+    confirm.click();
     count.input();
     assert.equal(save.disabled, true);
     calculate();
     await tick();
     await save.click();
     assert.equal(requests.length, 3);
+    assert.deepEqual(requests[1].start, replacement);
+    assert.deepEqual(requests[2].start, replacement);
     assert.equal(requests[2].count, 2);
     assert.equal(requests[2].preview, 'ruta');
     assert.equal(save.disabled, true);

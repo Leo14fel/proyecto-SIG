@@ -64,8 +64,15 @@
         const form = get('assignment-form');
         const count = get('operation-count');
         const saveLabel = save.querySelector('span');
-        let start, marker, draft, busy = false, revision = 0, staffRequest = 0;
+        const selectStart = get('select-start');
+        const confirmStart = get('confirm-start');
+        const coordinates = get('start-coordinates');
+        let start, marker, draft, editing = false, busy = false, revision = 0, staffRequest = 0;
         function syncButtons() {
+            selectStart.disabled = busy || editing;
+            selectStart.setAttribute('aria-pressed', String(editing));
+            selectStart.textContent = start ? 'Cambiar punto de partida' : 'Seleccionar punto de partida';
+            confirmStart.disabled = busy || !editing || !marker;
             calculate.disabled = busy || !staff.value || !start;
             save.disabled = busy || !draft;
         }
@@ -88,7 +95,7 @@
                 if (version !== staffRequest) return;
                 staff.replaceChildren(new Option(list.length ? 'Selecciona un trabajador' : 'Sin trabajadores disponibles', ''), ...list.map(u => new Option(u.nombre, u.id)));
                 staff.disabled = list.length === 0;
-                status(list.length ? 'Selecciona un trabajador y marca el punto de partida.' : 'No hay trabajadores activos con el rol de ' + (currentKind === 'reconnect' ? 'Reconector.' : 'Cortador.'));
+                status(list.length ? 'Selecciona un trabajador.' : 'No hay trabajadores activos con el rol de ' + (currentKind === 'reconnect' ? 'Reconector.' : 'Cortador.'));
             } catch (error) {
                 if (version !== staffRequest) return;
                 staff.replaceChildren(new Option('Error al cargar trabajadores', ''));
@@ -98,21 +105,58 @@
         kind.addEventListener('change', workers);
         function changed() {
             invalidate();
-            status(!staff.value ? 'Selecciona un trabajador.' : !start
-                ? 'Marca el punto de partida en el mapa.' : 'Pulsa Calcular ruta antes de guardar.');
+            if (!staff.value) return status('Selecciona un trabajador.');
+            if (start) return status('Pulsa Calcular ruta antes de guardar.');
+            if (!editing) return status('Pulsa Seleccionar punto de partida.');
+            status(marker ? 'Confirma la posición del marcador verde.' : 'Toca una calle en el mapa.');
         }
         staff.addEventListener('change', changed);
         count.addEventListener('input', changed);
-        map.on('click', e => {
-            start = { lat: e.latlng.lat, lng: e.latlng.lng };
+        function showCoordinates() {
+            const { lat, lng } = marker.getLatLng();
+            coordinates.textContent = (editing ? 'Por confirmar' : 'Inicio confirmado') +
+                ' · ' + lat.toFixed(6) + ', ' + lng.toFixed(6);
+        }
+        selectStart.addEventListener('click', () => {
+            if (busy || editing) return;
+            editing = true;
+            start = null;
             invalidate();
+            get('operation-map').classList.add('selecting-start');
+            if (marker) {
+                marker.dragging.enable();
+                showCoordinates();
+            }
+            status('Toca una calle en el mapa y confirma el punto de partida.');
+        });
+        map.on('click', e => {
+            if (busy || start) return;
+            if (!editing) return status('Pulsa Seleccionar punto de partida para elegir una calle.');
             if (marker) marker.setLatLng(e.latlng);
-            else marker = L.marker(e.latlng).addTo(map);
-            status(staff.value ? 'Punto de partida seleccionado. Pulsa Calcular ruta.' : 'Selecciona un trabajador.');
+            else {
+                const icon = L.divIcon({ className: 'route-start-pin', iconSize: [26, 26], iconAnchor: [13, 26] });
+                marker = L.marker(e.latlng, { icon, draggable: true, title: 'Punto de partida' })
+                    .addTo(map).bindTooltip('Inicio', { permanent: true, direction: 'top', offset: [0, -28] });
+                marker.on('move', showCoordinates);
+            }
+            showCoordinates();
+            syncButtons();
+            status('Arrastra el marcador verde o toca otra calle. Después, confirma el punto de partida.');
+        });
+        confirmStart.addEventListener('click', () => {
+            if (!editing || !marker || busy) return;
+            const { lat, lng } = marker.getLatLng();
+            start = { lat, lng };
+            editing = false;
+            marker.dragging.disable();
+            get('operation-map').classList.remove('selecting-start');
+            showCoordinates();
+            syncButtons();
+            status(staff.value ? 'Inicio confirmado. Pulsa Calcular ruta.' : 'Inicio confirmado. Selecciona un trabajador.');
         });
         async function plan(persist) {
             if (busy) return;
-            if (!start) return status('Marca el punto de partida en el mapa.');
+            if (!start) return status('Selecciona y confirma el punto de partida antes de calcular.');
             if (!staff.value) return status('Selecciona un trabajador.');
             if (!form.reportValidity()) return;
             if (persist && !draft) return;
@@ -140,7 +184,7 @@
                     L.circleMarker(coords(stop.point)).bindTooltip(String(i + 1), { permanent: true }).addTo(route);
                     get('operation-stops').append(node('li', [stop.code, stop.nombre].filter(Boolean).join(' · ') || '#' + stop.id));
                 });
-                map.fitBounds(route.getBounds(), { padding: [24, 24], maxZoom: 17 });
+                map.fitBounds(route.getBounds().extend(marker.getLatLng()), { padding: [40, 68], maxZoom: 17 });
                 draft = data.preview;
                 saveLabel.textContent = 'Guardar ' + tasks;
                 const summary = tasks + ' · ' + (data.meters / 1000).toFixed(2) + ' km sobre la red';

@@ -200,3 +200,17 @@ body { color: var(--ui-ink); background: var(--ui-background); }
     [data-operation="assign"] .operation-controls .col-12 > .btn { flex: 1 1 145px; min-height: 44px; }
     [data-operation="monitor"] .operation-controls .col-12 { flex-wrap: wrap; }
 }
+
+.operation-map.selecting-start { cursor: crosshair; }
+.operation-map .route-start-pin::before {
+    content: "";
+    display: block;
+    box-sizing: border-box;
+    width: 26px;
+    height: 26px;
+    background: radial-gradient(circle, white 0 4px, #087744 5px);
+    border: 2px solid white;
+    border-radius: 50% 50% 50% 0;
+    transform: translateY(-5px) rotate(-45deg);
+    box-shadow: 0 2px 5px #142f4a66;
+}

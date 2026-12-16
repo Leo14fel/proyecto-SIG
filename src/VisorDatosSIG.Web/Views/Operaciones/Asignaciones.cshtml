@@ -1,12 +1,17 @@
 @{ ViewData["Title"] = "Asignaciones"; }
 <partial name="_MapaOperativo" />
 <section data-operation="assign">
-    <partial name="_ModuleHeading" model='("route", "Asignaciones de agua", "Elige el trabajador, marca el punto de partida en el mapa y revisa la ruta antes de guardarla.")' />
+    <partial name="_ModuleHeading" model='("route", "Asignaciones de agua", "Elige el trabajador, confirma el punto de partida en el mapa y revisa la ruta antes de guardarla.")' />
     @Html.AntiForgeryToken()
     <form id="assignment-form" class="row g-3 mb-3 operation-controls">
         <label class="col-md">Operación<select id="operation-kind" class="form-select"><option value="cut">Corte</option><option value="reconnect">Reconexión</option></select></label>
         <label class="col-md">Trabajador<select id="operation-worker" class="form-select" required></select></label>
         <label class="col-md-2">Cantidad<input id="operation-count" class="form-control" type="number" value="1" min="1" max="50" required /></label>
+        <div class="col-12 d-flex flex-wrap gap-2 align-items-center">
+            <button id="select-start" type="button" class="btn btn-outline-primary" aria-controls="operation-map" aria-pressed="false">Seleccionar punto de partida</button>
+            <button id="confirm-start" type="button" class="btn btn-success" disabled>Confirmar punto de partida</button>
+            <output id="start-coordinates" class="small fw-semibold">Sin punto de partida</output>
+        </div>
         <div class="col-12 d-flex gap-2 flex-wrap">
             <button id="calculate-assignment" class="btn btn-primary" type="submit" disabled><partial name="_Icon" model='"route"' /> Calcular ruta</button>
             <button type="button" id="save-assignment" class="btn btn-outline-primary" disabled><partial name="_Icon" model='"check"' /> <span>Guardar asignación</span></button>
